@@ -1,0 +1,38 @@
+Buffs: {
+	Chilly: {
+		DisplayName: Chilly
+		Description: You are feeling inhibited by the brisk air.
+	}
+
+	Cool: {
+		DisplayName: Cool
+		Description: The air makes you feel refreshed.
+	}
+
+	Freezing: {
+		DisplayName: Freezing
+		Description: You can feel your teeth chattering and your body shaking uncontrollably.
+	}
+
+	Hot: {
+		DisplayName: Hot
+		Description: The heat is severely weighing you down.
+	}
+
+	Scalding: {
+		DisplayName: Scalding
+		Description: The searing air is burning your skin.
+	}
+
+	Warm: {
+		DisplayName: Warm
+		Description: The air feels like a pleasant hug.
+	}
+}
+
+TempsMod: {
+	DeathReasons: {
+		Hypothermia: "{0} let their limbs freeze off."
+		HeatStroke: "{0} was the frog in the pot."
+	}
+}

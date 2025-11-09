@@ -1,0 +1,23 @@
+Thermal survival comes to Terraria.
+
+Temperatures: Too hot or too cold? Your life regen shuts down and damage creeps in.
+
+Seasons: 4 seasons, 14 days each. Spring/Fall favor explorers; Summer/Winter punish the unprepared. Worlds start Spring, Day 1 and tick forward every in-game day.
+
+Temperature Regulation Potion (formerly Warmth Potion) slows heat gain/loss so you can push into Underworld and space without cooking or freezing alive.
+
+Inspired by the Minecraft mod Tough As Nails. Icon by @the.terrarian on Discord.
+
+Early version! May be bugs or unaccounted-for environments that don't reflect temperature accurately. Use with smaller mods to get the best experience.
+
+Not multiplayer compatible.
+
+Right-click while hovering the temperature UI to switch between celcius and fahrenheit.
+
+Join the discord server: https://discord.gg/pT2BzSG
+
+
+Update 1.2:
+
+- Different campfires now emit different levels of heat
+- Fixed some issues where temperatures would exponentially increase until they became invalid
