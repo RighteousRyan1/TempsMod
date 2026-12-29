@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Graphics;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Terraria;
 using Terraria.Audio;
 using Terraria.GameContent;
@@ -157,8 +158,8 @@ public class ClimateSystem : ModSystem {
     // 0 = winter, 1 = spring, 2 = summer, 3 = autumn
     public static int SeasonId = 1;
 
-    bool _prevDay;
-    bool _prevMenu;
+    // null until the first update in a world, so that loading in during the day doesn't count as a new day
+    bool? _prevDay;
     public override void PostUpdateEverything() {
         CollectiveTempDelta = 0f;
 
@@ -168,8 +169,8 @@ public class ClimateSystem : ModSystem {
         // during the day, temps peak at noon at 18C during a normal spring day, and at night temps will bottom out at 11C
         var adjust = GlobalAdjustment;
 
-        if (_dispTime > 0)
-            _dispTime--;
+        if (daySeasonDispTime > 0)
+            daySeasonDispTime--;
 
         static float AdjustTemp(float baseTemp, float adjust) {
             // shrink the magnitude, then reapply sign
@@ -191,9 +192,9 @@ public class ClimateSystem : ModSystem {
         Evils.AcclimatedTemperature = AdjustTemp(16, adjust) + CollectiveTempDelta;
         Hallow.AcclimatedTemperature = AdjustTemp(8, adjust) + CollectiveTempDelta;
 
-        var tempsPlayer = Main.LocalPlayer.GetModPlayer<TempsPlayer>();
+        //var tempsPlayer = Main.LocalPlayer.GetModPlayer<TempsPlayer>();
 
-        tempsPlayer.Display.Update(tempsPlayer.Temperature, tempsPlayer.GoalTemp);
+        //tempsPlayer.Display.Update(tempsPlayer.Temperature, tempsPlayer.GoalTemp);
 
         // for humidity tracking
         if (Main.cloudAlpha > 0)
@@ -208,14 +209,12 @@ public class ClimateSystem : ModSystem {
 
         // set new daily values
 
-        if (Main.gameMenu) return;
+        if (!Main.dedServ && Main.gameMenu) return;
 
-        if (!Main.gameMenu && _prevMenu) return;
-
-        if (Main.netMode == NetmodeID.SinglePlayer || Main.dedServ) {
-            if (Main.dayTime && !_prevDay) {
+        if (Main.dayTime && _prevDay == false) {
+            if (Main.netMode == NetmodeID.SinglePlayer || Main.dedServ) {
                 SeasonDay++;
-                _dispTime = 360;
+                // daySeasonDispTime = 360;
 
                 if (SeasonDay > DAYS_PER_SEASON) {
                     // reset day count
@@ -229,10 +228,41 @@ public class ClimateSystem : ModSystem {
 
                 // decide new daily temps
                 CurrentDailyTemperatureMultiplier = Main.rand.NextFloat(CurrentSeason.TemperatureMultiplierMin, CurrentSeason.TemperatureMultiplierMax);
+
+                // see NetSend
+                if (Main.dedServ)
+                    NetMessage.SendData(MessageID.WorldData);
             }
         }
+
         _prevDay = Main.dayTime;
-        _prevMenu = Main.gameMenu;
+    }
+    // otherwise worlds without any saved data keep the values of whichever world was open before
+    public override void ClearWorld() {
+        SeasonId = 1;
+        SeasonDay = 1;
+        Humidity = 0;
+        CurrentDailyTemperatureMultiplier = 1f;
+        _prevDay = null;
+    }
+    // sent along with vanilla's world data, so this also reaches players as they join
+    public override void NetSend(BinaryWriter writer) {
+        writer.Write(CurrentDailyTemperatureMultiplier);
+        writer.Write(SeasonDay);
+        writer.Write(SeasonId);
+        writer.Write(Humidity);
+    }
+    public override void NetReceive(BinaryReader reader) {
+        var prevSeasonDay = SeasonDay;
+        var prevSeasonId = SeasonId;
+
+        CurrentDailyTemperatureMultiplier = reader.ReadSingle();
+        SeasonDay = reader.ReadInt32();
+        SeasonId = reader.ReadInt32();
+        Humidity = reader.ReadSingle();
+
+        if (SeasonDay != prevSeasonDay || SeasonId != prevSeasonId)
+            daySeasonDispTime = 360;
     }
     public override void SaveWorldData(TagCompound tag) {
         tag["season"] = SeasonId;
@@ -241,13 +271,21 @@ public class ClimateSystem : ModSystem {
         tag["humidity"] = Humidity;
     }
     public override void LoadWorldData(TagCompound tag) {
-        SeasonId = tag.GetInt("season");
-        SeasonDay = tag.GetInt("seasonDay");
-        CurrentDailyTemperatureMultiplier = tag.GetFloat("currentTempMult");
-        Humidity = tag.GetFloat("humidity");
+        try {
+            SeasonId = tag.GetInt("season");
+            SeasonDay = tag.GetInt("seasonDay");
+            CurrentDailyTemperatureMultiplier = tag.GetFloat("currentTempMult");
+            Humidity = tag.GetFloat("humidity");
+        }
+        catch {
+            SeasonId = 1;
+            SeasonDay = 1;
+            Humidity = 0;
+            CurrentDailyTemperatureMultiplier = 1f;
+        }
     }
 
-    int _dispTime;
+    public static int daySeasonDispTime;
     float _dispAlpha;
     public override void PostDrawInterface(SpriteBatch spriteBatch) {
         var tempsPlayer = Main.LocalPlayer.GetModPlayer<TempsPlayer>();
@@ -259,13 +297,13 @@ public class ClimateSystem : ModSystem {
             $"\nDTM: {CurrentDailyTemperatureMultiplier}", new Vector2(10, 225),
             Color.White, 0f, Vector2.Zero, 0.5f, default, 0f);*/
 
-        if (_dispTime > 0) {
+        if (daySeasonDispTime > 0) {
             _dispAlpha += 0.005f * TempsMod.PseudoDeltaTime;
             if (_dispAlpha > 1f) _dispAlpha = 1f;
         }
 
         var drawPos = new Vector2(Main.screenWidth / 2, Main.screenHeight - 30);
-        tempsPlayer.Display?.Draw(drawPos);
+        tempsPlayer.Display?.Draw(drawPos, scale: 4f);
 
         if (tempsPlayer.Display?.IsHovered == true) {
             if (Main.mouseRight && Main.mouseRightRelease) {
@@ -312,8 +350,23 @@ public class ClimateSystem : ModSystem {
             }
         }
 
+        foreach (var p in Main.ActivePlayers) {
+            var mp = p.GetModPlayer<TempsPlayer>();
 
-        if (_dispTime <= 0) {
+            //if (mp.ShowThisPlayersTempUI && Main.myPlayer != p.whoAmI)
+            mp.Display?.Draw(p.Bottom - Main.screenPosition + new Vector2(0, 12), Main.GameViewMatrix.TransformationMatrix, scale: 1.5f);
+
+            var dbPos = Vector2.Transform(p.Bottom + new Vector2(0, 10) - Main.screenPosition, Main.GameViewMatrix.TransformationMatrix);
+            Main.spriteBatch.DrawString(FontAssets.MouseText.Value, 
+                $"tmp: {mp.Temperature}\n" +
+                $"at:  {mp.ApproachTemp}\n" +
+                $"gt:  {mp.GoalTemp}\n" +
+                $"cta: {mp.ClimateTemperatureAverage}", 
+                dbPos / Main.GameZoomTarget, Color.White, 0f, Vector2.Zero, 1f, default, 1);
+        }
+
+
+        if (daySeasonDispTime <= 0) {
             _dispAlpha -= 0.005f * TempsMod.PseudoDeltaTime;
             if (_dispAlpha < 0f) _dispAlpha = 0f;
         }

@@ -119,16 +119,6 @@ public class WarmthSystem : ModSystem {
         var pt = new Point(x, y);
         if (!room.Contains(pt)) {
             room.Add(pt);
-
-            /*if (isSolid)
-                room.NumSolidTiles++;
-            else {
-                if (tile.WallType > 0)
-                    room.NumWalls++;
-                else
-                    room.NumEmpty++;
-            }*/
-
         }
 
         // stop flood at solid tiles
@@ -206,8 +196,9 @@ public class WarmthSystem : ModSystem {
         var player = Main.LocalPlayer;
         var tempsPlayer = player.GetModPlayer<TempsPlayer>();
 
+        // this could be the culprit?
+        tempsPlayer.TargetTempApproachSpeed = TempsPlayer.TEMPS_APPROACH_DEFAULT;
         tempsPlayer.ApproachTemp = 0f;
-        tempsPlayer.TempsApproach = 0.0015f;
         WarmthGivenCurrent = 0f;
 
         if (_taPlayerRoomInfo is null) {
@@ -220,7 +211,7 @@ public class WarmthSystem : ModSystem {
 
         int count = 0;
 
-        var t = Main.tile[(int)Main.MouseWorld.X / 16, (int)Main.MouseWorld.Y / 16];
+        // var t = Main.tile[(int)Main.MouseWorld.X / 16, (int)Main.MouseWorld.Y / 16];
         foreach (var p in SourcesOfWarmth(FloodFillQueue)) {
             count++;
             // + 8 to center of tile
@@ -286,7 +277,7 @@ public class WarmthSystem : ModSystem {
         if (player.HasBuff(BuffID.Warmth)) {
             if (tempsPlayer.GoalTemp > ClimateSystem.COMFORTABLE_TEMP_MAX ||
                 tempsPlayer.GoalTemp < ClimateSystem.COMFORTABLE_TEMP_MIN)
-            tempsPlayer.TempsApproach = 0.000025f;
+            tempsPlayer.TargetTempApproachSpeed = 0.000025f;
         }
         else if (player.HasBuff(BuffID.Chilled)) {
             tempsPlayer.ApproachTemp -= 20f;
@@ -303,7 +294,9 @@ public class WarmthSystem : ModSystem {
                 tempsPlayer.ApproachTemp -= 5f;
         }
 
-        var accsAndArmor = player.armor[..9];
+        // ..9 = accessories + armor
+        // ..12 = accessories + armor + clothing vanity
+        var accsAndArmor = player.armor[..12];
 
         foreach (var acc in accsAndArmor) {
             if (SomewhatWarmItems.Contains(acc.type))

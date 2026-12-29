@@ -1,7 +1,12 @@
 ﻿using Microsoft.Xna.Framework;
+using ReLogic.Graphics;
+using System;
+using System.IO;
 using TempsMod.Content.Debuffs;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.GameContent;
+using Terraria.Graphics;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
@@ -12,10 +17,7 @@ namespace TempsMod;
 // shitty code only because i wanted to just complete this and be done
 public class TempsPlayer : ModPlayer {
     public float Temperature { get; set; } = 16f;
-    float _cta;
-    public float ClimateTemperatureAverage {
-        get => _cta;
-    }
+    public float ClimateTemperatureAverage { get; set; }
     public float ApproachTemp { get; set; } = 16f;
     public float GoalTemp => ApproachTemp + ClimateTemperatureAverage;
     bool _breathing;
@@ -25,12 +27,10 @@ public class TempsPlayer : ModPlayer {
     public float ChillX, ChillY;
     public override void ModifyDrawInfo(ref PlayerDrawSet drawInfo) {
         if (Main.gameMenu) return; 
-        var temp = Main.LocalPlayer.GetModPlayer<TempsPlayer>().Temperature;
+        var colorAtPlayer = Lighting.GetSubLight(Player.Center).X;
 
-        var colorAtPlayer = Lighting.GetSubLight(Main.LocalPlayer.Center).X;
-
-        var color = ClimateSystem.GetColorForTemp(temp) * colorAtPlayer;
-        var flt = ClimateSystem.GetTemperatureLerp(temp);
+        var color = ClimateSystem.GetColorForTemp(Temperature) * colorAtPlayer;
+        var flt = ClimateSystem.GetTemperatureLerp(Temperature);
 
         drawInfo.colorBodySkin = Color.Lerp(drawInfo.colorBodySkin, color, flt);
         drawInfo.colorHead = Color.Lerp(drawInfo.colorHead, color, flt);
@@ -46,6 +46,14 @@ public class TempsPlayer : ModPlayer {
         }
     }
     public override void PostUpdateRunSpeeds() {
+        if (!Main.dedServ) {
+            Display ??= new(Player);
+
+            ShowThisPlayersTempUI = false;
+            if (Player.Hitbox.Contains(Main.MouseWorld.ToPoint()))
+                ShowThisPlayersTempUI = true;
+        }
+
         if (Player.HasBuff<Freezing>() || Player.HasBuff<Scalding>()) {
             Player.accRunSpeed = 0f;
             Player.maxRunSpeed *= 0.5f;
@@ -61,16 +69,14 @@ public class TempsPlayer : ModPlayer {
             Player.eyeHelper.CurrentEyeFrame = Terraria.GameContent.PlayerEyeHelper.EyeFrame.EyeClosed;
         }
     }
-    public override void OnEnterWorld() {
-        Display ??= new(Player);
-    }
     public override void SaveData(TagCompound tag) {
         tag["temp"] = Temperature;
     }
     public override void LoadData(TagCompound tag) {
         Temperature = tag.GetFloat("temp");
     }
-    public float TempsApproach = 0.0015f;
+    public const float TEMPS_APPROACH_DEFAULT = 0.0015f;
+    public float TargetTempApproachSpeed = TEMPS_APPROACH_DEFAULT;
 
     public const float SCALD_TEMP = 48f;
     public const float HOT_TEMP = 35f;
@@ -87,20 +93,21 @@ public class TempsPlayer : ModPlayer {
 
     public int TempStateIndex;
 
-    public TemperatureDisplay Display;
+    public TemperatureDisplay Display { get; set; }
+
+    public bool ShowThisPlayersTempUI;
+
     public override void PostUpdateMiscEffects() {
         if (Main.dedServ) return;
         if (Main.gameMenu) return;
-        if (Player.whoAmI != Main.myPlayer) return;
 
-        if (!float.IsFinite(Temperature))
-            Temperature = ClimateSystem.COMFORTABLE_TEMP;
+        Display?.Update(Temperature, GoalTemp);
+
+        // other player temps are handled via netcode, everything after this is just effects based on them
+        if (Player.whoAmI == Main.myPlayer)
+            UpdateTemperature();
 
         EffectsIntensity = ClimateSystem.GetTemperatureLerp(Temperature);
-
-        _cta = CalculateCTA();
-
-        Temperature = MathUtils.SoftStep(Temperature, ClimateTemperatureAverage + ApproachTemp, TempsApproach);
 
         if (GoalTemp < 0f) {
             if (Main.GameUpdateCount % 180 == 0) {
@@ -117,28 +124,29 @@ public class TempsPlayer : ModPlayer {
             }
         }
 
+        // vanilla syncs buffs by itself, so each player only adds their own
         if (IsScalding) {
-            Player.AddBuff(ModContent.BuffType<Scalding>(), 1);
+            AddTempBuff<Scalding>();
             TempStateIndex = 0;
         }
         else if (IsHot) {
-            Player.AddBuff(ModContent.BuffType<Hot>(), 1);
+            AddTempBuff<Hot>();
             TempStateIndex = 1;
         }
         else if (IsWarm) {
-            Player.AddBuff(ModContent.BuffType<Warm>(), 1);
+            AddTempBuff<Warm>();
             TempStateIndex = 2;
         }
         else if (IsCool) {
-            Player.AddBuff(ModContent.BuffType<Cool>(), 1);
+            AddTempBuff<Cool>();
             TempStateIndex = 3;
         }
         else if (IsChilly) {
-            Player.AddBuff(ModContent.BuffType<Chilly>(), 1);
+            AddTempBuff<Chilly>();
             TempStateIndex = 4;
         }
         else if (IsFreezing) {
-            Player.AddBuff(ModContent.BuffType<Freezing>(), 1);
+            AddTempBuff<Freezing>();
             TempStateIndex = 5;
         }
 
@@ -152,6 +160,40 @@ public class TempsPlayer : ModPlayer {
             }
         }
     }
+    void UpdateTemperature() {
+        if (!float.IsFinite(Temperature))
+            Temperature = ClimateSystem.COMFORTABLE_TEMP;
+
+        ClimateTemperatureAverage = CalculateCTA();
+
+        Temperature = MathUtils.SoftStep(Temperature, GoalTemp, TargetTempApproachSpeed);
+
+        // WarmthSystem only updates every 10 ticks too, no point in sending more often
+        if (Main.netMode == NetmodeID.MultiplayerClient && Main.GameUpdateCount % 10 == 0)
+            SendTempInfo();
+    }
+    void AddTempBuff<T>() where T : ModBuff {
+        if (Player.whoAmI == Main.myPlayer)
+            Player.AddBuff(ModContent.BuffType<T>(), 1);
+    }
+    // makes sure that players who join know everyone's temps, and vice versa
+    public override void SyncPlayer(int toWho, int fromWho, bool newPlayer) => SendTempInfo(toWho, fromWho);
+    public void SendTempInfo(int toClient = -1, int ignoreClient = -1) {
+        var pack = Mod.GetPacket();
+        pack.Write(TMPID.SEND_TEMP_INFO);
+
+        pack.Write((byte)Player.whoAmI); // in order to identify which player
+        pack.Write(Temperature);
+        pack.Write(ApproachTemp);
+        pack.Write(ClimateTemperatureAverage);
+
+        pack.Send(toClient, ignoreClient);
+    }
+    public void ReceiveTempInfo(BinaryReader reader) {
+        Temperature = reader.ReadSingle();
+        ApproachTemp = reader.ReadSingle();
+        ClimateTemperatureAverage = reader.ReadSingle();
+    }
     public override bool PreKill(double damage, int hitDirection, bool pvp, ref bool playSound, ref bool genDust, ref PlayerDeathReason damageSource) {
         if (Player.HasBuff<Freezing>() || Player.HasBuff<Chilly>()) // TODO: fix?
             //damageSource.CustomReason = Language.GetText("Mods.TempsMod.DeathReasons.Hypothermia").ToNetworkText();
@@ -164,6 +206,10 @@ public class TempsPlayer : ModPlayer {
     public override void OnRespawn() {
         Temperature = ClimateSystem.COMFORTABLE_TEMP;
     }
+    /// <summary>
+    /// Climate Temperature Average
+    /// </summary>
+    /// <returns></returns>
     static float CalculateCTA() {
         var climates = ClimateSystem.ActiveClimates();
         var numClimates = climates.Count;

@@ -41,10 +41,16 @@ public class TempsGlobalItem : GlobalItem {
             }
         }
         else if (WarmthSystem.SomewhatWarmItems.Contains(item.type)) {
-            tooltips.Add(new(Mod, "TempsMod::LowWarmItem", "Creates some warmth while equipped"));
+            if (item.accessory)
+                tooltips.Add(new(Mod, "TempsMod::LowWarmItem", "Creates some warmth while equipped"));
+            else
+                tooltips.Add(new(Mod, "TempsMod::LowWarmItem", "Creates some warmth while equipped as armor or vanity"));
         }
         else if (WarmthSystem.ReallyWarmItems.Contains(item.type)) {
-            tooltips.Add(new(Mod, "TempsMod::HighWarmItem", "Creates great warmth while equipped"));
+            if (item.accessory)
+                tooltips.Add(new(Mod, "TempsMod::HighWarmItem", "Creates great warmth while equipped"));
+            else
+                tooltips.Add(new(Mod, "TempsMod::HighWarmItem", "Creates great warmth while equipped as armor or vanity"));
         }
     }
 }

@@ -5,9 +5,9 @@ using Terraria;
 using Terraria.ModLoader;
 
 namespace TempsMod;
-public class TemperatureDisplay {
-    public Texture2D Atlas;
-    public Player TrackedPlayer;
+public class TemperatureDisplay(Player player) {
+    public Texture2D Atlas = ModContent.GetInstance<TempsMod>().Assets.Request<Texture2D>("Assets/TempsAtlas", AssetRequestMode.ImmediateLoad).Value;
+    public Player TrackedPlayer = player;
 
     const int SNOWFLAKE_COL = 0;
     const int SNOWFLAKE_DIMS = 13;
@@ -45,11 +45,6 @@ public class TemperatureDisplay {
 
     bool _isSnowflake;
     bool _isFlame;
-
-    public TemperatureDisplay(Player player) {
-        TrackedPlayer = player;
-        Atlas = ModContent.GetInstance<TempsMod>().Assets.Request<Texture2D>("Assets/TempsAtlas", AssetRequestMode.ImmediateLoad).Value;
-    }
 
     public void AnimateArrow() => _arrowAnim = true;
 
@@ -112,21 +107,22 @@ public class TemperatureDisplay {
         _arrow = new(1 + _arrowAnimFrame * 16, ARROW_ROW, ARROW_WIDTH, ARROW_HEIGHT);
     }
 
-    public void Draw(Vector2 position) {
-        var scale = 4f;
+    public void Draw(Vector2 position, Matrix matrix = default, float scale = 1f) {
         IsHovered = new Rectangle((int)(position.X - GLOBE_DIMS / 2 * scale), 
             (int)(position.Y - GLOBE_DIMS / 2 * scale), 
             (int)(GLOBE_DIMS * scale), (int)(GLOBE_DIMS * scale)).Contains(Main.MouseScreen.ToPoint());
 
+        if (matrix == default) matrix = Main.UIScaleMatrix;
         Main.spriteBatch.End();
-        Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.Default, RasterizerState.CullNone, null, Main.UIScaleMatrix);
-
+        // Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.Default, RasterizerState.CullNone, null, Main.UIScaleMatrix);
+        Main.spriteBatch.Begin(default, default, SamplerState.PointClamp, default, default, null, matrix);
         var origin = new Vector2(GLOBE_DIMS) / 2;
+
         Main.spriteBatch.Draw(Atlas, position, _border, Color.White, 0f, origin, scale, default, 0f);
         Main.spriteBatch.Draw(Atlas, position, _overlay, Color.White, 0f, origin, scale, default, 0f);
         Main.spriteBatch.Draw(Atlas, position, _arrow, Color.White, 0f, origin, scale, ArrowAnimUp ? SpriteEffects.FlipVertically : default, 0f);
         
         Main.spriteBatch.End();
-        Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.Default, RasterizerState.CullNone, null, Main.UIScaleMatrix);
+        Main.spriteBatch.Begin(default, default, SamplerState.LinearClamp, default, default, null, Main.UIScaleMatrix);
     }
 }

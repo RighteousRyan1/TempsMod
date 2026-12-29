@@ -7,6 +7,8 @@ namespace TempsMod;
 // units in celcius
 public class Climate(Func<bool> cond) {
     readonly Func<bool> _cond = cond;
+
+    // public string Name { get; set; }
     public bool ConditionSatisfied => _cond();
 
     // default temperature is human body temperature
